@@ -317,8 +317,6 @@ class Sample(SimpleAttMap):
 
     def __str__(self, max_attr=10):
         """Representation in interpreter."""
-        if len(self) == 0:
-            return ""
         head = "Sample"
         try:
             head += f" '{self[SAMPLE_NAME_ATTR]}'"
