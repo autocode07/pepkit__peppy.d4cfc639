@@ -1352,7 +1352,17 @@ class Project(MutableMapping):
         :param list sample_names: A list of sample names to retrieve
         :return list[peppy.Sample]: A list of Sample objects
         """
-        return [s for s in self.samples if s[self.st_index] in sample_names]
+        if not sample_names:
+            return []
+    
+        sample_names_set = set(sample_names)
+        matching_samples = []
+    
+        for sample in self.samples:
+            if sample[self.st_index] in sample_names_set:
+                matching_samples.append(sample)
+    
+        return matching_samples
 
     @property
     def description(self):
