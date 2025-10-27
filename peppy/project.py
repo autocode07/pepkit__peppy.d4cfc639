@@ -274,19 +274,6 @@ class Project(MutableMapping):
             self._assert_samples_have_names()
             self._auto_merge_duplicated_names()
 
-    def _reinit(self):
-        """
-        Clear all object attributes and initialize again
-        """
-        if hasattr(self, "config_file"):
-            cfg_path = getattr(self, "config_file")
-        else:
-            cfg_path = None
-        obj_attributes = self.__dict__.copy().keys()
-        for attr in obj_attributes:
-            delattr(self, attr)
-        self.__init__(cfg=cfg_path)
-
     def _get_table_from_samples(self, index, initial=False):
         """
         Generate a data frame from samples. Excludes private
@@ -528,27 +515,6 @@ class Project(MutableMapping):
                     if attr not in s:
                         s.update({attr: val})
 
-    def attr_synonyms(self):
-        """
-        Copy attribute values for all samples to a new one
-        """
-        if self._modifier_exists(DUPLICATED_KEY):
-            synonyms = self[CONFIG_KEY][SAMPLE_MODS_KEY][DUPLICATED_KEY]
-            _LOGGER.debug(f"Applying synonyms: {synonyms}")
-            for sample in track(
-                self.samples,
-                description="Applying synonymous sample attributes",
-                disable=not (self.is_sample_table_large and self.progressbar),
-                console=Console(file=sys.stderr),
-            ):
-                for attr, new in synonyms.items():
-                    if attr in sample:
-                        sample[new] = sample[attr]
-                    else:
-                        _LOGGER.warning(
-                            f"The sample attribute to duplicate not found: {attr}"
-                        )
-
     def _assert_samples_have_names(self):
         """
         Make sure samples have sample_name attribute specified.
@@ -689,87 +655,6 @@ class Project(MutableMapping):
             merged_attributes[attr] = list(flatten(attribute_values))
 
         return merged_attributes
-
-    def attr_merge(self):
-        """
-        Merge sample subannotations (from subsample table) with
-        sample annotations (from sample_table)
-        """
-        if SUBSAMPLE_DF_KEY not in self or self[SUBSAMPLE_DF_KEY] is None:
-            _LOGGER.debug("No {} found, skipping merge".format(CFG_SUBSAMPLE_TABLE_KEY))
-            return
-        for subsample_table in self[SUBSAMPLE_DF_KEY]:
-            for sample_name in list(subsample_table[self.st_index]):
-                if sample_name not in [s[self.st_index] for s in self.samples]:
-                    _LOGGER.warning(
-                        ("Couldn't find matching sample for subsample: {}").format(
-                            sample_name
-                        )
-                    )
-            for sample in track(
-                self.samples,
-                description=f"Merging subsamples, adding sample attrs: {', '.join(subsample_table.keys())}",
-                disable=not (self.is_sample_table_large and self.progressbar),
-                console=Console(file=sys.stderr),
-            ):
-                sample_colname = self.st_index
-                if sample_colname not in subsample_table.columns:
-                    raise KeyError(
-                        "Subannotation requires column '{}'.".format(sample_colname)
-                    )
-                _LOGGER.debug(
-                    "Using '{}' as sample name column from "
-                    "subannotation table".format(sample_colname)
-                )
-                sample_indexer = (
-                    subsample_table[sample_colname] == sample[self.st_index]
-                )
-                this_sample_rows = subsample_table[sample_indexer]
-                if len(this_sample_rows) == 0:
-                    _LOGGER.debug(
-                        "No merge rows for sample '%s', skipping",
-                        sample[SAMPLE_NAME_ATTR],
-                    )
-                    continue
-                _LOGGER.debug("%d rows to merge", len(this_sample_rows))
-                _LOGGER.debug("Merge rows dict: {}".format(this_sample_rows.to_dict()))
-
-                merged_attrs = {key: list() for key in this_sample_rows.columns}
-                _LOGGER.debug(this_sample_rows)
-                for subsample_row_id, row in this_sample_rows.iterrows():
-                    try:
-                        row[SUBSAMPLE_NAME_ATTR]
-                    except KeyError:
-                        row[SUBSAMPLE_NAME_ATTR] = str(subsample_row_id)
-                    rowdata = row.to_dict()
-
-                    def _select_new_attval(merged_attrs, attname, attval):
-                        """
-                        Select new attribute value for the merged columns
-                        dictionary
-                        """
-                        if attname in merged_attrs:
-                            return merged_attrs[attname] + [attval]
-                        return [str(attval).rstrip()]
-
-                    for attname, attval in rowdata.items():
-                        if attname == sample_colname or not attval:
-                            _LOGGER.debug(f"Skipping KV: {attname}={attval}")
-                            continue
-                        _LOGGER.debug(
-                            f"merge: sample '{sample[self.st_index]}'; '{attname}'='{attval}'"
-                        )
-                        merged_attrs[attname] = _select_new_attval(
-                            merged_attrs, attname, attval
-                        )
-
-                # remove sample name from the data with which to update sample
-                merged_attrs.pop(sample_colname, None)
-
-                _LOGGER.debug(
-                    f"Updating Sample {sample[self.st_index]}: {merged_attrs}"
-                )
-                sample.update(merged_attrs)
 
     def attr_imply(self):
         """
@@ -1079,25 +964,6 @@ class Project(MutableMapping):
             return None
 
     @property
-    def config(self):
-        """
-        Get the config mapping
-
-        :return Mapping: config. May be formatted to comply with the most
-            recent version specifications
-        """
-        return self[CONFIG_KEY] if CONFIG_KEY in self else {}
-
-    @property
-    def config_file(self):
-        """
-        Get the config file path
-
-        :return str: path to the config file
-        """
-        return self[CONFIG_FILE_KEY]
-
-    @property
     def samples(self):
         """
         Generic/base Sample instance for each of this Project's samples.
@@ -1232,53 +1098,6 @@ class Project(MutableMapping):
     def is_sample_table_large(self):
         return getattr(self, SAMPLE_DF_LARGE, False)
 
-    def _read_sample_data(self):
-        """
-        Read the sample_table and subsample_table into dataframes
-        and store in the object root. The values sourced from the
-        project config can be overwritten by the optional arguments
-
-        :param str sample_table: a path to a sample table
-        :param List[str] sample_table: a list of paths to sample tables
-        """
-
-        no_metadata_msg = "No {} specified"
-        if self[SAMPLE_TABLE_FILE_KEY] is not None:
-            st = self[SAMPLE_TABLE_FILE_KEY]
-        else:
-            if CONFIG_KEY not in self:
-                _LOGGER.info("No config key in Project, or reading project from dict")
-                return
-            if CFG_SAMPLE_TABLE_KEY not in self[CONFIG_KEY]:
-                _LOGGER.debug("no {} found".format(CFG_SAMPLE_TABLE_KEY))
-                return
-            st = self[CONFIG_KEY][CFG_SAMPLE_TABLE_KEY]
-
-        if self[SUBSAMPLE_TABLES_FILE_KEY] is not None:
-            sst = self[SUBSAMPLE_TABLES_FILE_KEY]
-        else:
-            if CONFIG_KEY in self and CFG_SUBSAMPLE_TABLE_KEY in self[CONFIG_KEY]:
-                sst = make_list(self[CONFIG_KEY][CFG_SUBSAMPLE_TABLE_KEY], str)
-            else:
-                sst = None
-
-        if st is not None:
-            parser_class = select_parser(path=st)
-            self[SAMPLE_DF_KEY] = parser_class(path=st).table
-            self[SAMPLE_DF_LARGE] = self[SAMPLE_DF_KEY].shape[0] > 1000
-        else:
-            _LOGGER.warning(no_metadata_msg.format(CFG_SAMPLE_TABLE_KEY))
-            self[SAMPLE_DF_KEY] = None
-        if sst is not None:
-            ssts = []
-            for subsample_table in sst:
-                parser_class = select_parser(path=subsample_table)
-                ssts.append(parser_class(path=subsample_table).table)
-            self[SUBSAMPLE_DF_KEY] = ssts
-        else:
-            _LOGGER.debug(no_metadata_msg.format(CFG_SUBSAMPLE_TABLE_KEY))
-            self[SUBSAMPLE_DF_KEY] = None
-
     @property
     def pep_version(self):
         """
@@ -1345,15 +1164,6 @@ class Project(MutableMapping):
         except IndexError:
             raise ValueError(f"Project has no sample named {sample_name}.")
 
-    def get_samples(self, sample_names):
-        """
-        Returns a list of sample objects given a list of sample names
-
-        :param list sample_names: A list of sample names to retrieve
-        :return list[peppy.Sample]: A list of Sample objects
-        """
-        return [s for s in self.samples if s[self.st_index] in sample_names]
-
     @property
     def description(self):
         return self.get_description()
@@ -1365,10 +1175,6 @@ class Project(MutableMapping):
     @property
     def name(self):
         return self.infer_name()
-
-    @name.setter
-    def name(self, value):
-        self[CONFIG_KEY][NAME_KEY] = str(value)
 
     def __setitem__(self, key, value):
         self._project_data[key] = value
