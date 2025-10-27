@@ -664,16 +664,14 @@ class Project(MutableMapping):
         return all(value == list_of_values[0] for value in list_of_values)
 
     def _get_duplicated_sample_ids(self, sample_names_list: List) -> set:
-        duplicated_ids = set()
-        seen = set()
-
-        for sample_id in sample_names_list:
-            if sample_id in seen:
-                duplicated_ids.add(sample_id)
-            else:
-                seen.add(sample_id)
-
-        return duplicated_ids
+        """TODO: Implement this function"""
+        from collections import Counter
+    
+        # Count occurrences of each sample name
+        name_counts = Counter(sample_names_list)
+    
+        # Return set of sample names that appear more than once
+        return {name for name, count in name_counts.items() if count > 1}
 
     @staticmethod
     def _get_merged_attributes(
