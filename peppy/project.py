@@ -432,11 +432,9 @@ class Project(MutableMapping):
 
         if CONFIG_KEY not in self:
             self[CONFIG_KEY] = {CONFIG_VERSION_KEY: PEP_LATEST_VERSION}
-            self[CONFIG_FILE_KEY] = None
 
         elif len(self[CONFIG_KEY]) < 1:
             self[CONFIG_KEY][CONFIG_VERSION_KEY] = PEP_LATEST_VERSION
-            self[CONFIG_FILE_KEY] = None
 
         if SUBSAMPLE_DF_KEY not in self:
             self[SUBSAMPLE_DF_KEY] = None
