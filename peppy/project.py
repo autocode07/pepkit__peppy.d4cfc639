@@ -1098,18 +1098,18 @@ class Project(MutableMapping):
         return self[CONFIG_FILE_KEY]
 
     @property
-    def samples(self):
+    def _get_duplicated_sample_ids(self, sample_names_list: List) -> set:
         """
-        Generic/base Sample instance for each of this Project's samples.
-
-        :return Iterable[Sample]: Sample instance for each
-            of this Project's samples
+        Get a set of sample IDs that appear more than once in the list
+    
+        :param List sample_names_list: List of sample names to check for duplicates
+        :return set: Set of sample IDs that appear more than once
         """
-        if self._samples:
-            return self._samples
-        if SAMPLE_DF_KEY not in self or self[SAMPLE_DF_KEY] is None:
-            _LOGGER.debug("No samples are defined")
-            return []
+        name_counts = {}
+        for name in sample_names_list:
+            name_counts[name] = name_counts.get(name, 0) + 1
+    
+        return {name for name, count in name_counts.items() if count > 1}
 
     @property
     def sample_table_index(self):
